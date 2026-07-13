@@ -1,15 +1,22 @@
 from decimal import Decimal
 
 from django.db.models import Sum
-from rest_framework import viewsets, status, permissions
+from rest_framework import viewsets, status, permissions, generics
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from .models import Category, Expense, Receipt, MonthlyReport
 from .serializers import (
     CategorySerializer, ExpenseSerializer, ReceiptSerializer, MonthlyReportSerializer,
+    RegisterSerializer,
 )
 from .services.ai_categorizer import categorize_expense
+
+
+class RegisterView(generics.CreateAPIView):
+    """Public sign-up endpoint. Anyone can hit this, no auth required."""
+    serializer_class = RegisterSerializer
+    permission_classes = [permissions.AllowAny]
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
