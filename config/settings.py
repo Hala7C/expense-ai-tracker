@@ -4,6 +4,7 @@ Django settings for the AI Expense Tracker project.
 import os
 from pathlib import Path
 from datetime import timedelta
+from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
