@@ -1,5 +1,12 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
+from django.core.validators import FileExtensionValidator
+
+def validate_not_future_date(value):
+    if value > timezone.localdate():
+        raise ValidationError("Expense date cannot be in the future.")
 
 
 class Category(models.Model):
@@ -28,7 +35,7 @@ class Expense(models.Model):
     currency = models.CharField(max_length=3, default="GBP")
     merchant = models.CharField(max_length=255, blank=True)
     description = models.CharField(max_length=500, blank=True)
-    date_incurred = models.DateField()
+    date_incurred = models.DateField(validators=[validate_not_future_date])
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING_REVIEW)
 
     # AI categorization metadata
@@ -56,7 +63,11 @@ class Expense(models.Model):
 class Receipt(models.Model):
     """An uploaded receipt file linked to an expense, used as AI input."""
     expense = models.OneToOneField(Expense, on_delete=models.CASCADE, related_name="receipt")
-    file = models.FileField(upload_to="receipts/%Y/%m/")
+    file = models.FileField(upload_to="receipts/%Y/%m/",validators=[
+            FileExtensionValidator(
+                allowed_extensions=["pdf", "doc", "docx", "jpg", "png"]
+            )
+        ])
     raw_extracted_text = models.TextField(blank=True)
     uploaded_at = models.DateTimeField(auto_now_add=True)
 

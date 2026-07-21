@@ -76,10 +76,22 @@ def categorize_expense(*, merchant: str, amount: str, currency: str,
 
 def _call_ai_provider(prompt: str) -> str:
     """
-    Thin wrapper around the Anthropic API. Kept separate so it's the only
-    function that needs mocking in unit tests, and the only place that
-    changes if you switch providers.
+    Thin wrapper around the configured AI provider. Kept separate so it's
+    the only function that needs mocking in unit tests, and the only place
+    that changes if you switch providers.
+
+    Controlled by settings.AI_PROVIDER ("anthropic", "gemini", or
+    "openrouter") so you can develop against a free option and switch
+    later without touching any other code.
     """
+    if settings.AI_PROVIDER == "gemini":
+        return _call_gemini(prompt)
+    if settings.AI_PROVIDER == "openrouter":
+        return _call_openrouter(prompt)
+    return _call_anthropic(prompt)
+
+
+def _call_anthropic(prompt: str) -> str:
     import anthropic
 
     client = anthropic.Anthropic(api_key=settings.AI_API_KEY)
@@ -89,3 +101,41 @@ def _call_ai_provider(prompt: str) -> str:
         messages=[{"role": "user", "content": prompt}],
     )
     return response.content[0].text
+
+
+def _call_gemini(prompt: str) -> str:
+    from google import genai
+
+    client = genai.Client(api_key=settings.AI_API_KEY)
+    response = client.models.generate_content(
+        model=settings.AI_MODEL,
+        contents=prompt,
+    )
+    return response.text
+
+
+def _call_openrouter(prompt: str) -> str:
+    """
+    OpenRouter exposes an OpenAI-compatible /chat/completions endpoint,
+    so we call it directly over HTTP rather than pulling in the openai
+    SDK just for this one call.
+    """
+    import requests
+
+    response = requests.post(
+        url="https://openrouter.ai/api/v1/chat/completions",
+        headers={"Authorization": f"Bearer {settings.AI_API_KEY}"},
+        json={
+            "model": settings.AI_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+        },
+        timeout=30,
+    )
+    if not response.ok:
+        # OpenRouter's error body has the actual reason (bad model slug,
+        # privacy settings, no credit, etc.) - log it before raising so
+        # it doesn't just look like a generic 404/400 in the traceback.
+        logger.error("OpenRouter error %s: %s", response.status_code, response.text)
+    response.raise_for_status()
+    data = response.json()
+    return data["choices"][0]["message"]["content"]

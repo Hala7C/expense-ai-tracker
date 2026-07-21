@@ -33,7 +33,7 @@ class ExpenseAPITests(APITestCase):
         self.client.force_authenticate(user=self.alice)
         response = self.client.get("/api/expenses/")
         self.assertEqual(len(response.data["results"]), 1)
-        self.assertEqual(response.data["results"][0]["merchant"], "AWS")
+        self.assertEqual(response.data["results"][0]["user"], self.alice.id)
 
     def test_create_expense_assigns_current_user(self):
         self.client.force_authenticate(user=self.bob)
@@ -50,6 +50,8 @@ class ExpenseAPITests(APITestCase):
         self.client.force_authenticate(user=self.bob)
         response = self.client.get(f"/api/expenses/{self.alice_expense.id}/")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
 
 
 class RegistrationTests(APITestCase):

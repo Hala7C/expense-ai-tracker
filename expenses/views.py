@@ -72,6 +72,14 @@ class ReceiptViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Receipt.objects.filter(expense__user=self.request.user)
+    
+    def perform_create(self, serializer):
+        expense = serializer.validated_data["expense"]
+        # Replace any existing receipt for this expense rather than erroring
+        # out on the OneToOne constraint - re-uploading is a normal action
+        # (e.g. user picked the wrong file the first time).
+        Receipt.objects.filter(expense=expense).delete()
+        serializer.save()
 
 
 class MonthlyReportViewSet(viewsets.ReadOnlyModelViewSet):
