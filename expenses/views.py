@@ -1,5 +1,6 @@
 from decimal import Decimal
-
+from datetime import date
+from dateutil.relativedelta import relativedelta
 from django.db.models import Sum
 from rest_framework import viewsets, status, permissions, generics
 from rest_framework.decorators import action
@@ -89,23 +90,77 @@ class MonthlyReportViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         return MonthlyReport.objects.filter(user=self.request.user)
 
-    @action(detail=False, methods=["get"], url_path="current")
-    def current_month(self, request):
-        """Compute an on-the-fly summary for the current month (not cached)."""
-        from datetime import date
-        today = date.today()
-        expenses = Expense.objects.filter(
-            user=request.user, date_incurred__year=today.year, date_incurred__month=today.month,
-        )
+    def _compute_and_cache(self, user, year, month):
+        """
+        Compute a month's summary from raw Expense rows and upsert it into
+        MonthlyReport. Called for the current month (always, since it's
+        still changing) and for any past month not yet cached.
+        """
+        expenses = Expense.objects.filter(user=user, date_incurred__year=year, date_incurred__month=month)
         total = expenses.aggregate(total=Sum("amount"))["total"] or Decimal("0")
-        breakdown = (
+ 
+        raw_breakdown = (
             expenses.values("category__name")
             .annotate(total=Sum("amount"))
             .order_by("-total")
         )
-        return Response({
-            "year": today.year,
-            "month": today.month,
-            "total_spent": total,
-            "breakdown_by_category": list(breakdown),
-        }, status=status.HTTP_200_OK)
+        # JSONField's default encoder can't serialize Decimal - convert to
+        # float before it gets anywhere near json.dumps.
+        breakdown = [
+            {"category__name": row["category__name"], "total": float(row["total"] or 0)}
+            for row in raw_breakdown
+        ]
+ 
+        report, _ = MonthlyReport.objects.update_or_create(
+            user=user, year=year, month=month,
+            defaults={"total_spent": total, "breakdown_by_category": breakdown},
+        )
+        return report
+
+    def _get_summary(self, user, year, month):
+        today = date.today()
+        is_current_month = (year, month) == (today.year, today.month)
+
+        if not is_current_month:
+            # Past months are closed - their totals can't change, so serve
+            # the cached row if we already computed it once.
+            cached = MonthlyReport.objects.filter(user=user, year=year, month=month).first()
+            if cached:
+                return cached
+
+        # Current month (always recompute - it's a moving target) or a
+        # past month we haven't cached yet.
+        return self._compute_and_cache(user, year, month)
+
+    @action(detail=False, methods=["get"], url_path="summary")
+    def summary(self, request):
+        """GET /api/reports/summary/?year=2026&month=7  (defaults to current month)"""
+        today = date.today()
+        try:
+            year = int(request.query_params.get("year", today.year))
+            month = int(request.query_params.get("month", today.month))
+            if not (1 <= month <= 12):
+                raise ValueError
+        except ValueError:
+            return Response({"detail": "Invalid year or month."}, status=status.HTTP_400_BAD_REQUEST)
+
+        report = self._get_summary(request.user, year, month)
+        return Response(MonthlyReportSerializer(report).data)
+
+    @action(detail=False, methods=["get"], url_path="history")
+    def history(self, request):
+        """GET /api/reports/history/?months=6  - last N months, oldest first."""
+        try:
+            months_back = int(request.query_params.get("months", 6))
+            months_back = max(1, min(months_back, 24))  # sane bounds
+        except ValueError:
+            return Response({"detail": "Invalid months parameter."}, status=status.HTTP_400_BAD_REQUEST)
+
+        today = date.today()
+        results = []
+        for i in range(months_back - 1, -1, -1):
+            target = today.replace(day=1) - relativedelta(months=i)
+            report = self._get_summary(request.user, target.year, target.month)
+            results.append(MonthlyReportSerializer(report).data)
+
+        return Response(results)
