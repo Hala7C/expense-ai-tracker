@@ -10,3 +10,8 @@ venv/
 .pytest_cache/
 .DS_Store
 media/
+
+# Elastic Beanstalk Files
+.elasticbeanstalk/*
+!.elasticbeanstalk/*.cfg.yml
+!.elasticbeanstalk/*.global.yml
