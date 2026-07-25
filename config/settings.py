@@ -104,6 +104,19 @@ STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+if not DEBUG:
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    CSRF_TRUSTED_ORIGINS = os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+
+# 4. Elastic Beanstalk's health check hits your app via its internal IP,
+#    not your real domain - this lets that health check pass without
+#    weakening ALLOWED_HOSTS for real traffic.
+if os.environ.get("ON_ELASTIC_BEANSTALK"):
+    ALLOWED_HOSTS.append(".elasticbeanstalk.com")
 
 
 
