@@ -12,7 +12,7 @@ from .serializers import (
     RegisterSerializer,
 )
 from .services.ai_categorizer import categorize_expense
-
+from .services.receipt_ocr import extract_receipt_data
 
 class RegisterView(generics.CreateAPIView):
     """Public sign-up endpoint. Anyone can hit this, no auth required."""
@@ -73,14 +73,49 @@ class ReceiptViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Receipt.objects.filter(expense__user=self.request.user)
-    
+
     def perform_create(self, serializer):
         expense = serializer.validated_data["expense"]
+        uploaded_file = serializer.validated_data["file"]
+
         # Replace any existing receipt for this expense rather than erroring
-        # out on the OneToOne constraint - re-uploading is a normal action
-        # (e.g. user picked the wrong file the first time).
+        # out on the OneToOne constraint.
         Receipt.objects.filter(expense=expense).delete()
-        serializer.save()
+
+        # Read the file bytes BEFORE saving - once saved to S3, we'd need
+        # a separate download round-trip to read it back for Textract.
+        # Cheaper to grab the bytes we already have in memory right now.
+        file_bytes = uploaded_file.read()
+        uploaded_file.seek(0)  # reset pointer so serializer.save() can still read it for the actual upload
+
+        ocr_result = extract_receipt_data(file_bytes)
+
+        receipt = serializer.save(raw_extracted_text=ocr_result.raw_text)
+
+        # If the expense doesn't already have a merchant/amount set, use
+        # what Textract found as a starting point - the user can still
+        # correct it via the existing edit flow, this just saves typing.
+        updated_fields = []
+        if not expense.merchant and ocr_result.vendor_name:
+            expense.merchant = ocr_result.vendor_name
+            updated_fields.append("merchant")
+        if updated_fields:
+            expense.save(update_fields=updated_fields)
+
+        self._ocr_result = ocr_result  # stash for the response, see below
+
+    def create(self, request, *args, **kwargs):
+        response = super().create(request, *args, **kwargs)
+        # Surface the structured OCR fields in the response so the
+        # frontend can show "we detected: Tesco, £24.50" without a
+        # second API call.
+        if hasattr(self, "_ocr_result"):
+            response.data["ocr_detected"] = {
+                "vendor_name": self._ocr_result.vendor_name,
+                "total_amount": self._ocr_result.total_amount,
+                "transaction_date": self._ocr_result.transaction_date,
+            }
+        return response
 
 
 class MonthlyReportViewSet(viewsets.ReadOnlyModelViewSet):

@@ -8,6 +8,7 @@ service layer are in place; you build out from here following the
 `SRS.md` and `PROJECT_PLAN.md` in the parent deliverable.
 
 ## Stack
+
 - Django 5 + Django REST Framework
 - PostgreSQL
 - JWT auth (`djangorestframework-simplejwt`)
@@ -39,18 +40,20 @@ tests/              Unit tests (pytest)
 
 ## Key API endpoints
 
-| Method | Endpoint                          | Purpose                          |
-|--------|------------------------------------|-----------------------------------|
-| POST   | /api/auth/token/                   | Obtain JWT (login)                |
-| POST   | /api/auth/token/refresh/           | Refresh JWT                       |
-| GET/POST | /api/expenses/                   | List / create expenses            |
-| POST   | /api/expenses/{id}/categorize/     | Trigger AI categorization         |
-| GET/POST | /api/receipts/                   | Upload / list receipts            |
-| GET    | /api/reports/current/              | Current month summary             |
-| GET/POST | /api/categories/                 | List / create categories          |
+| Method   | Endpoint                       | Purpose                   |
+| -------- | ------------------------------ | ------------------------- |
+| POST     | /api/auth/token/               | Obtain JWT (login)        |
+| POST     | /api/auth/token/refresh/       | Refresh JWT               |
+| GET/POST | /api/expenses/                 | List / create expenses    |
+| POST     | /api/expenses/{id}/categorize/ | Trigger AI categorization |
+| GET/POST | /api/receipts/                 | Upload / list receipts    |
+| GET      | /api/reports/current/          | Current month summary     |
+| GET/POST | /api/categories/               | List / create categories  |
 
 ## Next steps (see PROJECT_PLAN.md)
+
 1. Wire up receipt text extraction (OCR) before calling the categorizer.
 2. Build the React frontend against this API.
 3. Add caching for monthly reports (currently computed on the fly).
 4. Deploy to AWS (RDS for Postgres, EC2/ECS or Elastic Beanstalk for the app).
+5. Currently deployed over HTTP only (single-instance EB environment without a load balancer). Production hardening would add a load balancer with an ACM TLS certificate to enable proper HTTPS.
