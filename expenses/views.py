@@ -78,44 +78,24 @@ class ReceiptViewSet(viewsets.ModelViewSet):
         expense = serializer.validated_data["expense"]
         uploaded_file = serializer.validated_data["file"]
 
-        # Replace any existing receipt for this expense rather than erroring
-        # out on the OneToOne constraint.
         Receipt.objects.filter(expense=expense).delete()
 
-        # Read the file bytes BEFORE saving - once saved to S3, we'd need
-        # a separate download round-trip to read it back for Textract.
-        # Cheaper to grab the bytes we already have in memory right now.
         file_bytes = uploaded_file.read()
-        uploaded_file.seek(0)  # reset pointer so serializer.save() can still read it for the actual upload
+        uploaded_file.seek(0)
 
-        ocr_result = extract_receipt_data(file_bytes)
+        ocr_result = extract_receipt_data(file_bytes, filename=uploaded_file.name)
 
-        receipt = serializer.save(raw_extracted_text=ocr_result.raw_text)
+        serializer.save(raw_extracted_text=ocr_result.raw_text)
 
-        # If the expense doesn't already have a merchant/amount set, use
-        # what Textract found as a starting point - the user can still
-        # correct it via the existing edit flow, this just saves typing.
-        updated_fields = []
-        if not expense.merchant and ocr_result.vendor_name:
-            expense.merchant = ocr_result.vendor_name
-            updated_fields.append("merchant")
-        if updated_fields:
-            expense.save(update_fields=updated_fields)
-
-        self._ocr_result = ocr_result  # stash for the response, see below
+    # The create() override that added "ocr_detected" structured fields to
+    # the response can be removed entirely, or kept returning just raw_text
+    # if you still want SOME feedback in the response:
 
     def create(self, request, *args, **kwargs):
         response = super().create(request, *args, **kwargs)
-        # Surface the structured OCR fields in the response so the
-        # frontend can show "we detected: Tesco, £24.50" without a
-        # second API call.
-        if hasattr(self, "_ocr_result"):
-            response.data["ocr_detected"] = {
-                "vendor_name": self._ocr_result.vendor_name,
-                "total_amount": self._ocr_result.total_amount,
-                "transaction_date": self._ocr_result.transaction_date,
-            }
         return response
+    # (this override is now a no-op, so you can also just delete it and
+    # let ModelViewSet's default create() run unmodified)
 
 
 class MonthlyReportViewSet(viewsets.ReadOnlyModelViewSet):
