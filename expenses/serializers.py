@@ -26,19 +26,22 @@ class CategorySerializer(serializers.ModelSerializer):
         fields = ["id", "name", "is_default"]
 
 
+# --- Replace ReceiptSerializer in expenses/serializers.py with this ---
+
 class ReceiptSerializer(serializers.ModelSerializer):
     class Meta:
         model = Receipt
-        fields = ["id","expense","file", "raw_extracted_text", "uploaded_at"]
+        fields = ["id", "expense", "file", "raw_extracted_text", "uploaded_at"]
         read_only_fields = ["raw_extracted_text", "uploaded_at"]
+        extra_kwargs = {
+            "expense": {"validators": []},
+        }
+
     def validate_expense(self, expense):
-        # Prevent a user from attaching a receipt to someone else's expense
-        # by guessing/brute-forcing an expense ID.
         request = self.context["request"]
         if expense.user != request.user:
             raise serializers.ValidationError("You don't have permission to modify this expense.")
         return expense
-
 class ExpenseSerializer(serializers.ModelSerializer):
     receipt = ReceiptSerializer(read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
