@@ -4,7 +4,7 @@ from rest_framework.test import APITestCase
 from rest_framework import status
 from expenses.models import Category, Expense
 from datetime import date
-
+from dateutil.relativedelta import relativedelta
 User = get_user_model()
 
 
@@ -70,3 +70,24 @@ class RegistrationTests(APITestCase):
             "password": "short",
         })
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+class CategoryAPITests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="user", password="pass12345")
+        self.category, _ = Category.objects.get_or_create(name="Software")
+
+    def test_category_list_authenticated(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get("/api/categories/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(response.data["results"]), 1)
+
+    def test_category_list_unauthenticated(self):
+        response = self.client.get("/api/categories/")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        
+    def test_category_create_authenticated(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post("/api/categories/", {"name": "Hardware"})
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(Category.objects.filter(name="Hardware").exists())
